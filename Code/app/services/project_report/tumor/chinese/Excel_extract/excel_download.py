@@ -1,5 +1,7 @@
 import sys
 import pathlib
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 import requests
 import pandas as pd
 from sqlalchemy import create_engine
@@ -8,8 +10,6 @@ from sqlalchemy import create_engine
 project_root = pathlib.Path(__file__).parent.parent.parent.parent.parent.parent.parent
 if str(project_root) not in sys.path: sys.path.insert(0, str(project_root))
 
-# 从根目录绝对导入Hakimi模块
-from app.utils.Solve.Hakimi import drmed, print_result
 # 导入配置
 from config.settings import PROJECT_DB, REPORT_TEMP
 # 从配置构建数据库连接URL
@@ -19,8 +19,8 @@ DB_URL = (
     f"?charset={PROJECT_DB['charset']}"
 )
 
-def download_project_file(experiment_code: str) -> (bool, str):
-    """下载项目文件并返回文件路径"""
+def download_project_file(experiment_code: str) -> tuple[bool, str]:
+    """原样保存终版数据包，由读取方在提取期间临时解密。"""
     sql = """
     SELECT DISTINCT
       CASE
@@ -52,7 +52,7 @@ def download_project_file(experiment_code: str) -> (bool, str):
         return False, ""
         
     url = df.loc[0, "url"]
-    suffix = pathlib.Path(url).suffix or ".bin"
+    suffix = pathlib.Path(urlsplit(url).path).suffix or ".xlsx"
 
     # 保存到docs/temp/project_report目录
     save_dir = REPORT_TEMP
@@ -62,19 +62,14 @@ def download_project_file(experiment_code: str) -> (bool, str):
     try:
         resp = requests.get(url, timeout=60)
         resp.raise_for_status()
-        with open(save_path, "wb") as f:
-            f.write(resp.content)
-        print("下载成功")
-        
-        # 检查并解密文件
-        print("正在检查文件是否加密...")
-        
-        # 调用解密函数
-        result = drmed(str(save_path))
-        print_result(result)
-        
+        if not resp.content:
+            return False, ""
+        with TemporaryDirectory(dir=save_dir) as folder:
+            staged = pathlib.Path(folder) / "download"
+            staged.write_bytes(resp.content)
+            staged.replace(save_path)
         return True, str(save_path)
-    except Exception as e:
+    except (requests.RequestException, OSError):
         print("下载失败")
         return False, ""
 

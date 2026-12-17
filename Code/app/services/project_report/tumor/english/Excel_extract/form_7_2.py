@@ -6,13 +6,19 @@ import pandas as pd
 from openpyxl import load_workbook, Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.utils import get_column_letter
-from graphpad_helper import add_graphpad_sheet
+if __package__:
+    from .graphpad_helper import add_graphpad_sheet
+    from .P_compute import calculate_dunnett_json
+    from .study_design import add_design_columns
+else:
+    from graphpad_helper import add_graphpad_sheet
+    from P_compute import calculate_dunnett_json
+    from study_design import add_design_columns
 
 # =============== 变量区（所有可调参数都在这里） ===============
 CONFIG = {
     # 工作表与输出
     "SHEET_DATA": ["实验数据汇总", "Study Data"],     # 荷瘤体积所在页
-    "SHEET_DESIGN": ["实验设计", "Study Design"],     # 实验设计页（可不存在）
     "OUT_SHEET": "form_7_2",                         # 输出工作表名称
 
     # 关键文本/模式（中文中可能出现全角空格或括号，后续会正则规整）
@@ -23,11 +29,6 @@ CONFIG = {
     "MEAN_LABELS": ["均数", "Average"],
     "SD_LABELS": ["标准误", "Standard Error of the Mean"],
     "TGITV_LABELS": ["TGITV"],
-
-    # 设计页表头（允许出现任意一个候选）
-    "DESIGN_GROUP_HEADER": ["组别", "Groups"],
-    "DESIGN_DRUG_HEADERS": ["处理方式", "Treatment"],
-    "DESIGN_DOSE_HEADERS": ["剂量", "Dosages"],
 
     # 其它启发式
     "GROUP_PATTERN": r"^\s*G\d+\b",   # 组别识别（首列形如 G1/G2/...）
@@ -278,56 +279,9 @@ def extract_tumor_volume_for_word(xlsx_path: str,
 
         df = pd.DataFrame(rows_out)
 
-        # 6) 实验设计：组别→受试品(剂量)
-        sheet_design_name = find_existing_sheet(wb, C["SHEET_DESIGN"])
-        if sheet_design_name:
-            wsD: Worksheet = wb[sheet_design_name]
-            hdr = None
-            for r in range(1, wsD.max_row + 1):
-                row_txt = " ".join(norm(val_eff(wsD, r, c)) for c in range(1, wsD.max_column + 1))
-                if contains_any(row_txt, C["DESIGN_GROUP_HEADER"]) and \
-                   contains_any(row_txt, C["DESIGN_DRUG_HEADERS"]) and \
-                   contains_any(row_txt, C["DESIGN_DOSE_HEADERS"]):
-                    hdr = r
-                    break
-            if hdr is None:
-                raise RuntimeError("实验设计页未找到表头。")
-
-            col_g = col_d = col_do = None
-            for c in range(1, wsD.max_column + 1):
-                t = norm(val_eff(wsD, hdr, c))
-                if (col_g is None) and contains_any(t, C["DESIGN_GROUP_HEADER"]):
-                    col_g = c
-                if (col_d is None) and contains_any(t, C["DESIGN_DRUG_HEADERS"]):
-                    col_d = c
-                if (col_do is None) and contains_any(t, C["DESIGN_DOSE_HEADERS"]):
-                    col_do = c
-
-            mapping = {}
-            blank = 0
-            for r in range(hdr + 1, wsD.max_row + 1):
-                g = norm(val_eff(wsD, r, col_g)) if col_g else ""
-                if g == "":
-                    blank += 1
-                    if blank >= 2:
-                        break
-                    continue
-                blank = 0
-                drug = norm(val_eff(wsD, r, col_d)) if col_d else ""
-                dose = norm(val_eff(wsD, r, col_do)) if col_do else ""
-                combo = f"{drug}({dose})" if (drug and dose) else (drug or (f"({dose})" if dose else ""))
-                if combo:
-                    mapping.setdefault(g, []).append(combo)
-
-            if mapping:
-                df_map = pd.DataFrame([{"组别": k, "受试品": ", ".join(v)} for k, v in mapping.items()])
-                df = df.merge(df_map, on="组别", how="left")
-                df.insert(1, "受试品", df.pop("受试品"))
-            else:
-                df.insert(1, "受试品", "")
+        add_design_columns(df, wb)
 
         # 7) P 值（Dunnett，对照组默认 control_group）
-        from P_compute import calculate_dunnett_json
         import json
 
         if long_rows:
@@ -344,7 +298,7 @@ def extract_tumor_volume_for_word(xlsx_path: str,
             df["P值"] = ""
 
         # 8) 列顺 & 肿瘤清除比例（空列）
-        wanted = ["组别", "受试品", "分组天均值", "结束天均值", "TGITV", "P值"]
+        wanted = ["组别", "受试品", "剂量", "分组天均值", "结束天均值", "TGITV", "P值"]
         df = df[[c for c in wanted if c in df.columns]]
         df.insert(df.columns.get_loc("P值") + 1, "肿瘤清除比例", "")
 

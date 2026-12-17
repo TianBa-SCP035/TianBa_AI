@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """肿瘤-英文项目报告接口"""
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from app.utils.Solve.Hakimi import DRMError
 from pathlib import Path
 from app.services.project_report.tumor.english.master import generate_project_report
 
@@ -68,5 +68,9 @@ async def generate(request):
             "files": files
         }
         
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"生成项目报告失败: {str(e)}")
+    except DRMError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="项目报告生成失败") from exc

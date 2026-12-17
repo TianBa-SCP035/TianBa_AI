@@ -8,6 +8,8 @@ Code/docs/logs/
 Code/docs/output/
 Code/docs/temp/
 Code/config/settings.py
+# 授权方提供的私有 SDK（含调用凭据），按部署环境单独安装
+Code/vita_drm/
 
 #===============================================================
 #前端忽略文件分割线

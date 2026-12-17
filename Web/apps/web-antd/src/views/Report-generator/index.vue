@@ -599,6 +599,7 @@ const generateReport = async (): Promise<void> => {
     }
   }, 400);
   
+  let failureMessage = '无法连接到报告生成服务，请检查网络或联系管理员。';
   try {
     // 准备请求数据
     const requestData: Record<string, string | number> = { project_code: projectNumber.value.trim() };
@@ -631,8 +632,16 @@ const generateReport = async (): Promise<void> => {
     );
     
     if (!response.ok) {
-      throw new Error(`服务器响应错误: ${response.status}`);
+      failureMessage = `报告生成失败（HTTP ${response.status}），请核对实验编号和终版数据。`;
+      if (response.status === 400 || response.status === 503) {
+        const body = await response.json().catch(() => null);
+        if (typeof body?.detail === 'string' && body.detail.trim()) {
+          failureMessage = body.detail;
+        }
+      }
+      throw new Error(failureMessage);
     }
+    failureMessage = '报告服务返回的数据不完整，请重试或联系管理员。';
     
     // 后端响应成功，完成进度条
     clearInterval(progressInterval);
@@ -685,7 +694,7 @@ const generateReport = async (): Promise<void> => {
     // 进度条停在当前位置
     setTimeout(() => {
       isGenerating.value = false;
-      error.value = '无法连接到报告生成服务，请确保后端服务已启动。';
+      error.value = failureMessage;
     }, 500);
   }
 };

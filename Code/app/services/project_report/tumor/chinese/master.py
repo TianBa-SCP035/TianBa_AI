@@ -15,6 +15,7 @@ from .export_sql import export_sql_to_excel
 from .fill_word import fill_word_template
 from .add_info import annotate_b_min
 from .Excel_extract.All_Flow import all_flow
+from app.utils.Solve.Hakimi import DRMError
 from .Figure_extract.download import download_images_from_smb
 
 # 导入配置
@@ -85,6 +86,8 @@ def generate_project_report(project_code, end_day=None):
         print(f"🎉 项目报告生成完成！")
         return word_output_path, excel_path, final_path, end_day
         
+    except DRMError:
+        raise
     except Exception as e:
         print(f"❌ 生成项目报告失败: {str(e)}")
         return None, None, None, None

@@ -5,6 +5,7 @@ from pathlib import Path
 from .search_and_download_pdf import download_certificate_by_project_number
 from .pre_pdf import process_pdf
 from .paddle_ocr import ocr_numbers
+from app.utils.Solve.Hakimi import DRMError, readable_file
 
 def process_scxk_to_excel(project_code, excel_path):
     """
@@ -44,7 +45,8 @@ def process_scxk_to_excel(project_code, excel_path):
         for pdf_path in pdf_files:
             try:
                 # 2. 预处理PDF
-                png_path = process_pdf(pdf_path)
+                with readable_file(pdf_path) as readable:
+                    png_path = process_pdf(str(readable))
                 
                 # 3. OCR识别
                 ocr_result = ocr_numbers(png_path)
@@ -59,6 +61,9 @@ def process_scxk_to_excel(project_code, excel_path):
                     
                 success_count += 1
                     
+            except DRMError as exc:
+                print(f"证书读取失败：{exc}")
+                continue
             except Exception:
                 # 静默跳过处理失败的文件
                 continue

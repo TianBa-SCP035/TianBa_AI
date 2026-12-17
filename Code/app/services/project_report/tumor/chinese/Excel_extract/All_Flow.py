@@ -10,6 +10,7 @@ if str(current_dir) not in sys.path: sys.path.insert(0, str(current_dir))
 
 # 本地模块导入 - 使用相对导入
 from .excel_download import download_project_file
+from app.utils.Solve.Hakimi import readable_file
 from .sup_info import update_supplement_info
 from .form_7_1 import extract_weight_for_word
 from .form_7_2 import extract_tumor_volume_for_word
@@ -48,28 +49,25 @@ def all_flow(experiment_code: str, user_end_day: int = None, temp_file_path: str
     参数:实验编号、用户提供的结束天数、临时文件路径(目标文件路径)
     返回:tuple: (执行成功与否, 实际使用的结束天数, 下载的Excel文件路径, 错误消息列表)
     """
-    error_messages = []
-    end_day = 0
-    downloaded_excel_file = None
-    
-    # 步骤1：下载Excel文件 - 关键步骤
     success, download_result = execute_step("下载Excel文件", download_project_file, experiment_code, is_critical=True)
     if not success:
-        error_messages.append(download_result)
-        return False, 0, None, error_messages
-    
-    # download_project_file返回的是元组(success, file_path)
-    if isinstance(download_result, tuple) and len(download_result) >= 2:
-        downloaded_excel_file = download_result[1]
-    else:
-        downloaded_excel_file = download_result
-    
+        return False, 0, None, [download_result]
+
+    original = download_result[1]
+    with readable_file(original) as readable:
+        ok, end_day, errors = _extract(str(readable), temp_file_path, user_end_day)
+    # 对外只返回终版原件路径，临时副本已清理。
+    return ok, end_day, original, errors
+
+
+def _extract(downloaded_excel_file, temp_file_path, user_end_day):
+    error_messages = []
     # 步骤2: 更新补充信息 - 关键步骤
     success, update_result = execute_step("更新补充信息", update_supplement_info, 
                                  downloaded_excel_file, temp_file_path, user_end_day, is_critical=True)
     if not success:
         error_messages.append(update_result)
-        return False, 0, downloaded_excel_file, error_messages
+        return False, 0, error_messages
     
     # update_supplement_info返回的是元组(success, end_day)
     if isinstance(update_result, tuple) and len(update_result) >= 2:
@@ -81,7 +79,7 @@ def all_flow(experiment_code: str, user_end_day: int = None, temp_file_path: str
         error_msg = "无法获取有效的结束天数"
         print(f"❌ {error_msg}")
         error_messages.append(error_msg)
-        return False, 0, downloaded_excel_file, error_messages
+        return False, 0, error_messages
     
     # 步骤3-5: 生成各种表格 - 可选步骤，互不影响
     optional_steps = [
@@ -101,7 +99,7 @@ def all_flow(experiment_code: str, user_end_day: int = None, temp_file_path: str
         if not success:
             error_messages.append(add_second_result)
     
-    return True, end_day, downloaded_excel_file, error_messages
+    return True, end_day, error_messages
 
 if __name__ == "__main__":
     # 从命令行参数获取三个参数：实验编号、结束天数、临时文件路径
@@ -110,7 +108,7 @@ if __name__ == "__main__":
     temp_file_path = sys.argv[3] if len(sys.argv) > 3 else "D:\\TianBa_AI\\Code\\docs\\temp\\project_report\\25P080002_明细.xlsx"
     
     print(f"执行参数: 实验编号={experiment_code}, 结束天数={user_end_day}")
-    flow_success, end_day, error_messages = all_flow(experiment_code, user_end_day, temp_file_path)
+    flow_success, end_day, _, error_messages = all_flow(experiment_code, user_end_day, temp_file_path)
     print(f"{'🎉  成功' if flow_success else '⚠️  失败'}, 实际使用的结束天数: {end_day}")
     if error_messages:
         print("错误信息:")

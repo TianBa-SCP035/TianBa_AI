@@ -15,7 +15,7 @@ project_root = Path(__file__).parent.parent.parent.parent
 if str(project_root) not in sys.path: sys.path.insert(0, str(project_root))
 
 # 导入配置
-from config.settings import API_HOST, PROJECT_REPORT_API_PORT
+from config.settings import API_HOST, PROJECT_REPORT_API_PORT, REPORT_OUT, REPORT_TEMP
 from app.utils.Log.log_utils import add_api_logging, log_request_body
 
 # 创建FastAPI应用
@@ -68,23 +68,16 @@ async def execute_project_report_function(request: ProjectReportRequest):
 # 文件下载端点
 @app.get("/api/v1/download/file")
 async def download_file(path: str, filename: str):
-    """下载生成的文件"""
-    try:
-        # URL解码文件路径
-        file_path = urllib.parse.unquote(path)
-        
-        # 检查文件是否存在
-        if not Path(file_path).exists():
-            raise HTTPException(status_code=404, detail="文件不存在")
-            
-        # 返回文件
-        return FileResponse(
-            path=file_path,
-            filename=filename,
-            media_type="application/octet-stream"
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"下载文件失败: {str(e)}")
+    """仅提供报告产物和固定占位图，不公开 SDK、配置或临时明文。"""
+    file_path = Path(urllib.parse.unquote(path)).resolve()
+    allowed = (
+        (file_path.parent == Path(REPORT_OUT).resolve() and file_path.suffix.lower() == ".docx")
+        or (file_path.parent == Path(REPORT_TEMP).resolve() and file_path.suffix.lower() in {".xlsx", ".xlsm"})
+        or file_path == project_root / "public" / "Peppa.jpg"
+    )
+    if not allowed or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(path=file_path, filename=filename, media_type="application/octet-stream")
 
 # 注册API路由
 app.include_router(router)

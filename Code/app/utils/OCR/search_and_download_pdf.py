@@ -12,11 +12,6 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 from config.settings import CERT_SMB_CONFIG
 
-# 导入Hakimi模块用于解密
-solve_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Solve")
-sys.path.append(solve_path)
-from Hakimi import drmed
-
 
 def download_certificate_by_project_number(project_number):
     """
@@ -104,16 +99,7 @@ def download_certificate_by_project_number(project_number):
                         with open(local_path, 'wb') as local_file:
                             conn.retrieveFile(share_name, remote_path, local_file)
                         
-                        # 解密下载的PDF文件
-                        # 保存原始工作目录
-                        original_cwd = os.getcwd()
-                        # 切换到Solve目录以确保相对路径正确
-                        os.chdir(solve_path)
-                        # 调用解密函数，确保参数为字符串类型
-                        decrypt_result = drmed(str(local_path))
-                        # 恢复原始工作目录
-                        os.chdir(original_cwd)
-                        
+                        # 与缓存命中的文件一样保留原件，OCR 读取时再临时解密。
                         downloaded_files.append(local_path)
             except Exception:
                 continue

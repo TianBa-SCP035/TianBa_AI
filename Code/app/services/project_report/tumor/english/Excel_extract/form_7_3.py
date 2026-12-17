@@ -7,12 +7,18 @@ import pandas as pd
 from openpyxl import load_workbook, Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.utils import get_column_letter
-from graphpad_helper import add_graphpad_sheet
+if __package__:
+    from .graphpad_helper import add_graphpad_sheet
+    from .P_compute import calculate_dunnett_json
+    from .study_design import add_design_columns
+else:
+    from graphpad_helper import add_graphpad_sheet
+    from P_compute import calculate_dunnett_json
+    from study_design import add_design_columns
 
 # ========== 配置（精简但不简化业务） ==========
 CFG = {
     "SHEET_DATA": ["样品收集方案", "Sample Collection Record"],
-    "SHEET_DESIGN": ["实验设计", "Study Design"],
     "OUT_SHEET": "form_7_3",
 
     # 仅保留中文 + 一个英文关键词
@@ -21,9 +27,6 @@ CFG = {
     "MEAN_LABELS": ["均数", "Average"],
     "SD_LABELS": ["标准误", "Standard Error of the Mean"],
     "TGITW_LABELS": ["TGITW"],       # TGITW 行标签
-    "DESIGN_GROUP_HEADER": ["组别", "Groups"],
-    "DESIGN_DRUG_HEADERS": ["处理方式", "Treatment"],
-    "DESIGN_DOSE_HEADERS": ["剂量", "Dosages"],
 
     "CONTROL_GROUP": "G1",
     "DECIMALS_TW": 3,     # 瘤重均数±SD 小数位
@@ -111,7 +114,6 @@ def find_existing_sheet(wb, sheet_names) -> str:
 
 # ========== 主流程 ==========
 def extract_table(xlsx_in: str, xlsx_out: str) -> bool:
-    from P_compute import calculate_dunnett_json  # 复用你原来的 Dunnett 计算
 
     C = CFG
     try:
@@ -204,54 +206,7 @@ def extract_table(xlsx_in: str, xlsx_out: str) -> bool:
 
         df = pd.DataFrame(rows_out)
 
-        # 5) 受试品：从"实验设计/Study Design"页简洁映射 组别→处理方式(剂量)
-        sheet_design_name = find_existing_sheet(wb, C["SHEET_DESIGN"])
-        if sheet_design_name:
-            wsD = wb[sheet_design_name]
-            # 找包含三列名的表头行（中文或英文）
-            hdr = None
-            for r in range(1, wsD.max_row + 1):
-                row_txt = " ".join(norm(val_eff(wsD, r, c)) for c in range(1, wsD.max_column + 1))
-                if contains_any(row_txt, C["DESIGN_GROUP_HEADER"]) and \
-                   contains_any(row_txt, C["DESIGN_DRUG_HEADERS"]) and \
-                   contains_any(row_txt, C["DESIGN_DOSE_HEADERS"]):
-                    hdr = r
-                    break
-            if hdr is None:
-                raise RuntimeError("实验设计页未找到表头。")
-                
-            col_g = col_d = col_do = None
-            for c in range(1, wsD.max_column + 1):
-                t = norm(val_eff(wsD, hdr, c))
-                if (col_g is None) and contains_any(t, C["DESIGN_GROUP_HEADER"]):
-                    col_g = c
-                if (col_d is None) and contains_any(t, C["DESIGN_DRUG_HEADERS"]):
-                    col_d = c
-                if (col_do is None) and contains_any(t, C["DESIGN_DOSE_HEADERS"]):
-                    col_do = c
-
-            mapping = {}
-            blank = 0
-            for r in range(hdr + 1, wsD.max_row + 1):
-                g = norm(val_eff(wsD, r, col_g)) if col_g else ""
-                if g == "":
-                    blank += 1
-                    if blank >= 2:
-                        break
-                    continue
-                blank = 0
-                drug = norm(val_eff(wsD, r, col_d)) if col_d else ""
-                dose = norm(val_eff(wsD, r, col_do)) if col_do else ""
-                combo = f"{drug}({dose})" if (drug and dose) else (drug or (f"({dose})" if dose else ""))
-                if combo:
-                    mapping.setdefault(g, []).append(combo)
-
-            if mapping:
-                df_map = pd.DataFrame([{"组别": k, "受试品": ", ".join(v)} for k, v in mapping.items()])
-                df = df.merge(df_map, on="组别", how="left")
-                df.insert(1, "受试品", df.pop("受试品"))
-            else:
-                df.insert(1, "受试品", "")
+        add_design_columns(df, wb)
 
         # 6) Dunnett 计算 P 值（基于 long_rows 的个体值；对照组留空）
         p_map = {}
@@ -267,7 +222,7 @@ def extract_table(xlsx_in: str, xlsx_out: str) -> bool:
         df["P值"] = df["组别"].map(lambda g: p_map.get(g, "" if g == C["CONTROL_GROUP"] else "-"))
 
         # 7) 列顺 & 输出
-        df = df[["组别", "受试品", "瘤重", "TGITW", "P值"]].fillna("-").replace("", "-")
+        df = df[["组别", "受试品", "剂量", "瘤重", "TGITW", "P值"]].fillna("-").replace("", "-")
 
         # 写出
         import os
